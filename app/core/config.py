@@ -6,6 +6,8 @@ class Settings(BaseSettings):
     SUPABASE_URL: str
     SUPABASE_KEY: str
     APP_PASSWORD: str
+    CONTEST_API_URL: str
+    CONTEST_API_SECRET: str
 
     model_config = SettingsConfigDict(
         env_file=str(Path(__file__).resolve().parent.parent.parent / ".env"),

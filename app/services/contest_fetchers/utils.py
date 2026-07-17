@@ -6,17 +6,20 @@ import requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import List, Dict, Any
+from urllib.parse import urlparse
 from loguru import logger
+from core.config import settings
 
-URL = "https://backend-2.tle-eliminators.com/public/contest-calendar/calendar-data"
 METHOD = "POST"
 TZ = ZoneInfo("Asia/Kolkata")
-ENCODED_SECRET = "NDU5NjE5MTQ0Yzg3YTgwOGFlOGVlYTRmMDNkZDM1ZTRjZTVmZjEyNzUzYWQ4ZTQ0NzRiNjlmYTAyN2JkMmFjMA=="
 
 def fetch_tle_contests(start_dt: datetime, end_dt: datetime) -> List[Dict[str, Any]]:
     """
     Fetches raw calendar contest data from the TLE Eliminators API.
     """
+    url = settings.CONTEST_API_URL
+    encoded_secret = settings.CONTEST_API_SECRET
+
     # Ensure datetimes are localized to Asia/Kolkata
     start_dt_tz = start_dt.astimezone(TZ)
     end_dt_tz = end_dt.astimezone(TZ)
@@ -51,11 +54,11 @@ def fetch_tle_contests(start_dt: datetime, end_dt: datetime) -> List[Dict[str, A
     }
 
     # Generate Signature
-    path = URL.replace("https://backend-2.tle-eliminators.com", "").split("?")[0].rstrip("/").lower()
+    path = urlparse(url).path.rstrip("/").lower()
     message = f"{METHOD}:{path}:{timestamp}"
 
     # Decode and reverse secret
-    secret = base64.b64decode(ENCODED_SECRET).decode("utf-8")[::-1]
+    secret = base64.b64decode(encoded_secret).decode("utf-8")[::-1]
 
     signature = hmac.new(
         secret.encode("utf-8"),
@@ -76,7 +79,7 @@ def fetch_tle_contests(start_dt: datetime, end_dt: datetime) -> List[Dict[str, A
 
     try:
         logger.info(f"Sending POST request to TLE API for period {start_date_str} to {end_date_str}...")
-        response = requests.post(URL, json=payload, headers=headers, timeout=20)
+        response = requests.post(url, json=payload, headers=headers, timeout=20)
         response.raise_for_status()
         data = response.json()
         contests = data.get("calendarData", [])
