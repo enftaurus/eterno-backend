@@ -41,3 +41,20 @@ class PlatformUsernamesRequest(BaseModel):
     leetcode: Optional[str] = None
     codeforces: Optional[str] = None
     github: Optional[str] = None
+
+
+class ForgotPasswordRequest(BaseModel):
+    roll_number: str = Field(..., min_length=5, max_length=30)
+
+
+class ResetPasswordRequest(BaseModel):
+    roll_number: str = Field(..., min_length=5, max_length=30)
+    otp: str = Field(..., min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=8)
+    confirm_password: str
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.new_password != self.confirm_password:
+            raise ValueError("new_password and confirm_password do not match")
+        return self

@@ -10,7 +10,7 @@ from loguru import logger
 from core.config import settings
 from core.db_client import get_db
 from models.user import SignupRequest, PlatformUsernamesRequest
-from services.email_service import send_otp_email
+from services.email_service import send_otp_email, send_password_reset_email
 
 
 # ─────────────────────────────────────────
@@ -318,3 +318,112 @@ def cleanup_expired_otps() -> int:
     count = len(result.data) if result.data else 0
     logger.info(f"OTP cleanup: deleted {count} expired OTP record(s).")
     return count
+
+
+# ─────────────────────────────────────────
+# Forgot Password
+# ─────────────────────────────────────────
+
+async def forgot_password(roll_number: str) -> dict:
+    """
+    Sends a password-reset OTP to <roll_number>@vce.ac.in.
+    Silently succeeds even if roll number is not found
+    (to avoid user enumeration attacks).
+    """
+    db = get_db()
+    email = f"{roll_number}@vce.ac.in"
+
+    user_resp = (
+        db.table("users")
+        .select("id, full_name")
+        .eq("roll_number", roll_number)
+        .execute()
+    )
+    if not user_resp.data:
+        # Don't reveal whether the roll number exists
+        logger.warning(f"Password reset requested for unknown roll number: {roll_number}")
+        return {"message": f"If {email} is registered, an OTP has been sent."}
+
+    user = user_resp.data[0]
+
+    # Invalidate any existing unused password_reset OTPs for this roll number
+    db.table("email_otps").update({"verified": True}).eq(
+        "roll_number", roll_number
+    ).eq("purpose", "password_reset").eq("verified", False).execute()
+
+    # Generate new OTP
+    otp = str(random.randint(100000, 999999))
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    otp_row = {
+        "email": email,
+        "roll_number": roll_number,
+        "otp_hash": _hash_otp(otp),
+        "purpose": "password_reset",
+        "expires_at": expires_at.isoformat(),
+        "pending_user_id": None,   # no pending user for password reset
+    }
+    db.table("email_otps").insert(otp_row).execute()
+
+    send_password_reset_email(email, otp, user["full_name"])
+
+    logger.info(f"Password reset OTP sent to {email}")
+    return {"message": f"If {email} is registered, an OTP has been sent."}
+
+
+# ─────────────────────────────────────────
+# Reset Password
+# ─────────────────────────────────────────
+
+async def reset_password(roll_number: str, otp: str, new_password: str) -> dict:
+    """
+    Verifies the password-reset OTP and updates the user's password.
+    """
+    db = get_db()
+    now = datetime.now(timezone.utc)
+
+    # Fetch latest unverified password_reset OTP for this roll number
+    otp_resp = (
+        db.table("email_otps")
+        .select("*")
+        .eq("roll_number", roll_number)
+        .eq("verified", False)
+        .eq("purpose", "password_reset")
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+
+    if not otp_resp.data:
+        raise ValueError("No active password reset request found. Please request a new OTP.")
+
+    otp_record = otp_resp.data[0]
+
+    # Check expiry
+    expires_at = datetime.fromisoformat(otp_record["expires_at"])
+    if now > expires_at:
+        raise ValueError("OTP has expired. Please request a new one.")
+
+    # Check attempt limit
+    if otp_record["attempts"] >= 5:
+        raise ValueError("Too many failed attempts. Please request a new OTP.")
+
+    # Verify hash
+    if _hash_otp(otp) != otp_record["otp_hash"]:
+        db.table("email_otps").update(
+            {"attempts": otp_record["attempts"] + 1}
+        ).eq("id", otp_record["id"]).execute()
+        remaining = 4 - otp_record["attempts"]
+        raise ValueError(f"Invalid OTP. {remaining} attempt(s) remaining.")
+
+    # OTP valid — update password
+    new_hash = _hash_password(new_password)
+    db.table("users").update({"password_hash": new_hash}).eq(
+        "roll_number", roll_number
+    ).execute()
+
+    # Mark OTP used
+    db.table("email_otps").update({"verified": True}).eq("id", otp_record["id"]).execute()
+
+    logger.info(f"Password reset successful for roll number {roll_number}")
+    return {"message": "Password reset successful. You can now log in with your new password."}

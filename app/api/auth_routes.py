@@ -6,6 +6,8 @@ from models.user import (
     LoginRequest,
     TokenResponse,
     PlatformUsernamesRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
 )
 from services import auth_service
 from services.auth_service import decode_jwt
@@ -150,3 +152,38 @@ async def save_platforms(
         return await auth_service.save_platform_usernames(user_id, data)
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+# ─────────────────────────────────────────
+# POST /auth/forgot-password
+# ─────────────────────────────────────────
+
+@router.post("/forgot-password", status_code=status.HTTP_200_OK)
+async def forgot_password(data: ForgotPasswordRequest):
+    """
+    Sends a 6-digit password-reset OTP to <roll_number>@vce.ac.in.
+    Always returns the same message regardless of whether the roll number exists
+    (prevents user enumeration).
+    """
+    try:
+        return await auth_service.forgot_password(data.roll_number)
+    except RuntimeError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
+
+
+# ─────────────────────────────────────────
+# POST /auth/reset-password
+# ─────────────────────────────────────────
+
+@router.post("/reset-password", status_code=status.HTTP_200_OK)
+async def reset_password(data: ResetPasswordRequest):
+    """
+    Verifies the password-reset OTP and sets the new password.
+    Requires: roll_number, otp, new_password, confirm_password.
+    """
+    try:
+        return await auth_service.reset_password(
+            data.roll_number, data.otp, data.new_password
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
