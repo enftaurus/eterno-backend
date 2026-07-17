@@ -5,9 +5,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     SUPABASE_URL: str
     SUPABASE_KEY: str
-    APP_PASSWORD: str
+    APP_PASSWORD: str = ""
     CONTEST_API_URL: str
     CONTEST_API_SECRET: str
+    JWT_SECRET: str
+    SMTP_HOST: str
+    SMTP_PORT: int = 587
+    SMTP_USER: str
+    SMTP_PASSWORD: str
+    SMTP_FROM_EMAIL: str
 
     model_config = SettingsConfigDict(
         env_file=str(Path(__file__).resolve().parent.parent.parent / ".env"),

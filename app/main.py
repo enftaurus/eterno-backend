@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from core.scheduler import start_scheduler, shutdown_scheduler
 
 from api.contest_routes import router as contest_router
+from api.auth_routes import router as auth_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -23,6 +24,7 @@ app=FastAPI(
     lifespan=lifespan,
 )
 app.include_router(contest_router)
+app.include_router(auth_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

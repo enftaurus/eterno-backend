@@ -1,6 +1,7 @@
 from datetime import datetime
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from services.contest_service import ContestService
+from services.auth_service import cleanup_expired_otps
 from loguru import logger
 
 # Initialize AsyncIOScheduler
@@ -19,6 +20,17 @@ async def sync_contests_job():
     except Exception as e:
         logger.error(f"Contest Sync Job failed with an error: {e}")
 
+def cleanup_expired_otps_job():
+    """
+    Job wrapper to delete expired OTP records every 4 hours.
+    """
+    logger.info("Scheduler Triggered: Starting OTP Cleanup Job...")
+    try:
+        count = cleanup_expired_otps()
+        logger.info(f"OTP Cleanup Job finished. Deleted {count} expired OTP(s).")
+    except Exception as e:
+        logger.error(f"OTP Cleanup Job failed: {e}")
+
 def start_scheduler():
     """
     Starts the background scheduler and adds the synchronization job.
@@ -34,6 +46,14 @@ def start_scheduler():
             id="contest_sync_job",
             replace_existing=True,
             next_run_time=datetime.now()
+        )
+        # Run OTP cleanup every 4 hours
+        scheduler.add_job(
+            cleanup_expired_otps_job,
+            trigger="interval",
+            hours=4,
+            id="otp_cleanup_job",
+            replace_existing=True,
         )
         scheduler.start()
         logger.info("Contest Sync Scheduler started successfully.")
