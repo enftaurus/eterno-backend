@@ -1,0 +1,39 @@
+# pyrefly: ignore [missing-import]
+
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Response
+from fastapi.middleware.cors import CORSMiddleware
+from core.scheduler import start_scheduler, shutdown_scheduler
+
+from api.contest_routes import router as contest_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Start the background contest sync scheduler
+    start_scheduler()
+    yield
+    # Shutdown the background contest sync scheduler
+    shutdown_scheduler()
+
+
+app=FastAPI(
+    Title="Eterno",
+    version="1.0.0",
+    description="Eterno backend API",
+    lifespan=lifespan,
+)
+app.include_router(contest_router)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+@app.get("/health")
+def get_health():
+    return {"status": "ok"}
+@app.head("/health")
+def head_health():
+    return Response(status_code=200)
+
