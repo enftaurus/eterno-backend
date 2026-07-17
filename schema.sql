@@ -171,3 +171,29 @@ CREATE TABLE public.contest_participation (
   CONSTRAINT contest_participation_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id),
   CONSTRAINT contest_participation_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES public.contests(id)
 );
+CREATE TABLE public.email_otps (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  email text NOT NULL,
+  otp_hash text NOT NULL,
+  purpose character varying NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  verified boolean NOT NULL DEFAULT false,
+  expires_at timestamp with time zone NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  pending_user_id uuid NOT NULL,
+  CONSTRAINT email_otps_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_email_otps_pending_user FOREIGN KEY (pending_user_id) REFERENCES public.pending_users(id)
+);
+CREATE TABLE public.pending_users (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  full_name character varying NOT NULL,
+  email character varying NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  college character varying NOT NULL,
+  branch character varying,
+  graduation_year integer,
+  roll_number character varying,
+  profile_picture text,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT pending_users_pkey PRIMARY KEY (id)
+);

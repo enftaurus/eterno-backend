@@ -249,6 +249,64 @@ async def save_platform_usernames(user_id: str, data: PlatformUsernamesRequest) 
 
 
 # ─────────────────────────────────────────
+# Profile
+# ─────────────────────────────────────────
+
+async def get_profile(user_id: str) -> dict:
+    """
+    Returns the user's basic info and their linked platform usernames.
+    Frontend uses this after login to decide whether to show the profile
+    setup page (missing platforms) or the main dashboard.
+    """
+    db = get_db()
+
+    user_resp = (
+        db.table("users")
+        .select("id, full_name, email, roll_number, college, branch, graduation_year, created_at")
+        .eq("id", user_id)
+        .single()
+        .execute()
+    )
+    if not user_resp.data:
+        raise ValueError("User not found.")
+
+    user = user_resp.data
+
+    # Fetch linked platform accounts
+    platforms_resp = (
+        db.table("platform_accounts")
+        .select("platform, username, profile_url, is_verified, last_synced_at")
+        .eq("user_id", user_id)
+        .execute()
+    )
+
+    # Build a clean platforms dict keyed by platform name
+    platforms = {row["platform"]: row for row in (platforms_resp.data or [])}
+
+    return {
+        "id": user["id"],
+        "full_name": user["full_name"],
+        "email": user["email"],
+        "roll_number": user["roll_number"],
+        "college": user["college"],
+        "branch": user["branch"],
+        "graduation_year": user["graduation_year"],
+        "member_since": user["created_at"],
+        "platforms": {
+            "leetcode": platforms.get("leetcode", {}).get("username"),
+            "codeforces": platforms.get("codeforces", {}).get("username"),
+            "github": platforms.get("github", {}).get("username"),
+        },
+        # True only if ALL three platforms are set — frontend uses this to redirect
+        "profile_complete": all([
+            platforms.get("leetcode"),
+            platforms.get("codeforces"),
+            platforms.get("github"),
+        ]),
+    }
+
+
+# ─────────────────────────────────────────
 # OTP Cleanup (called by scheduler)
 # ─────────────────────────────────────────
 

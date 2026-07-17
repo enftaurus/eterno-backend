@@ -115,6 +115,25 @@ async def logout(response: Response):
 
 
 # ─────────────────────────────────────────
+# GET /auth/me
+# ─────────────────────────────────────────
+
+@router.get("/me", status_code=status.HTTP_200_OK)
+async def get_me(user_id: str = Depends(get_current_user_id)):
+    """
+    Returns the logged-in user's profile and linked platform usernames.
+
+    The frontend calls this right after login:
+      - If profile_complete is False → redirect to /profile/setup (show the 3 textboxes)
+      - If profile_complete is True  → redirect to /dashboard
+    """
+    try:
+        return await auth_service.get_profile(user_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+# ─────────────────────────────────────────
 # POST /auth/platforms
 # ─────────────────────────────────────────
 
