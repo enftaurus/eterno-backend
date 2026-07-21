@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     CF_API_SECRET: str = ""
     # GitHub token (optional — increases rate limit from 60 to 5000 req/hr)
     GITHUB_TOKEN: str = ""
+    # Production deployment & Security settings
+    COOKIE_SECURE: bool = True
+    COOKIE_SAMESITE: str = "none"
+    ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://localhost:8000"
 
     model_config = SettingsConfigDict(
         env_file=str(Path(__file__).resolve().parent.parent.parent / ".env"),

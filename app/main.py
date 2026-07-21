@@ -28,9 +28,16 @@ app.include_router(contest_router)
 app.include_router(auth_router)
 app.include_router(dashboard_router)
 
+from core.config import settings
+
+# Parse allowed origins list from configuration
+allowed_origins_list = [
+    origin.strip() for origin in settings.ALLOWED_ORIGINS.split(",") if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins_list if allowed_origins_list else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

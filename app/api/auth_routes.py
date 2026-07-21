@@ -104,12 +104,13 @@ async def login(data: LoginRequest, request: Request, response: Response):
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
+    from core.config import settings
     response.set_cookie(
         key=COOKIE_NAME,
         value=result["access_token"],
         httponly=True,       # JS cannot read this cookie — XSS safe
-        samesite="lax",      # sent on same-site requests + top-level navigations
-        secure=False,        # set to True in production (HTTPS only)
+        samesite=settings.COOKIE_SAMESITE,
+        secure=settings.COOKIE_SECURE,
         max_age=COOKIE_MAX_AGE,
         path="/",
     )
@@ -129,7 +130,13 @@ async def logout(response: Response):
     """
     Clears the access_token cookie, effectively logging the user out.
     """
-    response.delete_cookie(key=COOKIE_NAME, path="/")
+    from core.config import settings
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path="/",
+        samesite=settings.COOKIE_SAMESITE,
+        secure=settings.COOKIE_SECURE,
+    )
     return {"message": "Logged out successfully."}
 
 
