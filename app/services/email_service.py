@@ -158,9 +158,8 @@ def send_otp_email(to_email: str, otp: str, full_name: str) -> None:
     msg.attach(MIMEText(html_body, "html"))
 
     try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.ehlo()
-            server.starttls()
+        smtp_port = settings.SMTP_PORT if settings.SMTP_PORT in (465, 587) else 465
+        with smtplib.SMTP_SSL(settings.SMTP_HOST, 465, timeout=15) as server:
             server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(settings.SMTP_FROM_EMAIL, to_email, msg.as_string())
         logger.info(f"OTP email sent successfully to {to_email}")
@@ -295,9 +294,7 @@ def send_password_reset_email(to_email: str, otp: str, full_name: str) -> None:
     msg.attach(MIMEText(html_body, "html"))
 
     try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.ehlo()
-            server.starttls()
+        with smtplib.SMTP_SSL(settings.SMTP_HOST, 465, timeout=15) as server:
             server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(settings.SMTP_FROM_EMAIL, to_email, msg.as_string())
         logger.info(f"Password reset email sent successfully to {to_email}")
