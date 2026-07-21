@@ -11,6 +11,7 @@ from core.config import settings
 from core.db_client import get_db
 from models.user import SignupRequest, PlatformUsernamesRequest
 from services.email_service import send_otp_email, send_password_reset_email
+from services import login_service
 
 
 # ─────────────────────────────────────────
@@ -179,7 +180,12 @@ async def verify_otp(roll_number: str, otp: str) -> dict:
 # Login
 # ─────────────────────────────────────────
 
-async def login(roll_number: str, password: str) -> dict:
+async def login(
+    roll_number: str,
+    password: str,
+    ip_address: Optional[str] = None,
+    user_agent_string: Optional[str] = None,
+) -> dict:
     db = get_db()
 
     user_resp = (
@@ -197,8 +203,25 @@ async def login(roll_number: str, password: str) -> dict:
         raise ValueError("Invalid roll number or password.")
 
     token = _generate_jwt(user["id"])
+
+    # Record session + compute streak (non-blocking — errors are logged, not raised)
+    try:
+        login_stats = login_service.record_login(
+            user_id=user["id"],
+            ip_address=ip_address,
+            user_agent_string=user_agent_string,
+        )
+    except Exception as e:
+        logger.error(f"Login tracking failed for {roll_number}: {e}")
+        login_stats = {}
+
     logger.info(f"User {roll_number} logged in successfully.")
-    return {"access_token": token, "token_type": "bearer"}
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "full_name": user["full_name"],
+        "login_stats": login_stats,
+    }
 
 
 # ─────────────────────────────────────────
@@ -215,6 +238,7 @@ async def save_platform_usernames(user_id: str, data: PlatformUsernamesRequest) 
     }
 
     saved = []
+    newly_added = []
     for field, (platform_name, url_template) in platform_map.items():
         username = getattr(data, field)
         if not username:
@@ -223,16 +247,19 @@ async def save_platform_usernames(user_id: str, data: PlatformUsernamesRequest) 
         profile_url = url_template.format(username)
         existing = (
             db.table("platform_accounts")
-            .select("id")
+            .select("id, username")
             .eq("user_id", user_id)
             .eq("platform", platform_name)
             .execute()
         )
 
         if existing.data:
+            old_username = existing.data[0].get("username", "")
             db.table("platform_accounts").update(
-                {"username": username, "profile_url": profile_url}
+                {"username": username, "profile_url": profile_url, "is_verified": False}
             ).eq("id", existing.data[0]["id"]).execute()
+            if old_username != username:
+                newly_added.append((platform_name, username))
         else:
             db.table("platform_accounts").insert(
                 {
@@ -242,10 +269,40 @@ async def save_platform_usernames(user_id: str, data: PlatformUsernamesRequest) 
                     "profile_url": profile_url,
                 }
             ).execute()
+            newly_added.append((platform_name, username))
         saved.append(platform_name)
+
+    # Trigger immediate async sync for newly added/changed platforms
+    if newly_added:
+        import asyncio
+        asyncio.create_task(_run_immediate_sync(user_id, newly_added))
 
     logger.info(f"Platform usernames saved for user {user_id}: {saved}")
     return {"message": "Platform profiles saved.", "updated": saved}
+
+
+async def _run_immediate_sync(user_id: str, platforms: list) -> None:
+    """Fire-and-forget sync for newly linked platforms."""
+    from services.platform_sync import github_sync, leetcode_sync, codeforces_sync
+    from services.developer_score import compute_developer_score
+
+    sync_map = {
+        "github": github_sync.sync_github_user,
+        "leetcode": leetcode_sync.sync_leetcode_user,
+        "codeforces": codeforces_sync.sync_codeforces_user,
+    }
+    for platform_name, username in platforms:
+        fn = sync_map.get(platform_name)
+        if fn:
+            try:
+                await fn(user_id, username)
+                logger.info(f"Immediate sync complete for {platform_name}/{username}")
+            except Exception as e:
+                logger.error(f"Immediate sync failed for {platform_name}/{username}: {e}")
+    try:
+        compute_developer_score(user_id)
+    except Exception as e:
+        logger.error(f"Developer score computation failed after sync: {e}")
 
 
 # ─────────────────────────────────────────
@@ -254,7 +311,7 @@ async def save_platform_usernames(user_id: str, data: PlatformUsernamesRequest) 
 
 async def get_profile(user_id: str) -> dict:
     """
-    Returns the user's basic info and their linked platform usernames.
+    Returns the user's basic info, linked platform usernames, and user_stats.
     Frontend uses this after login to decide whether to show the profile
     setup page (missing platforms) or the main dashboard.
     """
@@ -279,9 +336,16 @@ async def get_profile(user_id: str) -> dict:
         .eq("user_id", user_id)
         .execute()
     )
-
-    # Build a clean platforms dict keyed by platform name
     platforms = {row["platform"]: row for row in (platforms_resp.data or [])}
+
+    # Fetch user_stats for streak / score data
+    stats_resp = (
+        db.table("user_stats")
+        .select("developer_score, current_streak, longest_streak, total_logins, last_login, total_active_days")
+        .eq("user_id", user_id)
+        .execute()
+    )
+    stats = stats_resp.data[0] if stats_resp.data else {}
 
     return {
         "id": user["id"],
@@ -297,12 +361,28 @@ async def get_profile(user_id: str) -> dict:
             "codeforces": platforms.get("codeforces", {}).get("username"),
             "github": platforms.get("github", {}).get("username"),
         },
-        # True only if ALL three platforms are set — frontend uses this to redirect
+        "platform_details": {
+            p: {
+                "username": v.get("username"),
+                "is_verified": v.get("is_verified"),
+                "last_synced_at": v.get("last_synced_at"),
+                "profile_url": v.get("profile_url"),
+            }
+            for p, v in platforms.items()
+        },
         "profile_complete": all([
             platforms.get("leetcode"),
             platforms.get("codeforces"),
             platforms.get("github"),
         ]),
+        "stats": {
+            "developer_score": stats.get("developer_score", 0),
+            "current_streak": stats.get("current_streak", 0),
+            "longest_streak": stats.get("longest_streak", 0),
+            "total_logins": stats.get("total_logins", 0),
+            "last_login": stats.get("last_login"),
+            "total_active_days": stats.get("total_active_days", 0),
+        },
     }
 
 

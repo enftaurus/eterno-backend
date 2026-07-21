@@ -18,5 +18,9 @@ python-dateutil
 
 loguru
 
+apscheduler
+
+user-agents
+
 pytest
 pytest-asyncio

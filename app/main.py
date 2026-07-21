@@ -7,6 +7,7 @@ from core.scheduler import start_scheduler, shutdown_scheduler
 
 from api.contest_routes import router as contest_router
 from api.auth_routes import router as auth_router
+from api.dashboard_routes import router as dashboard_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -19,12 +20,14 @@ async def lifespan(app: FastAPI):
 
 app=FastAPI(
     Title="Eterno",
-    version="1.0.0",
-    description="Eterno backend API",
+    version="2.0.0",
+    description="Eterno backend API — Unified Developer Profile Platform",
     lifespan=lifespan,
 )
 app.include_router(contest_router)
 app.include_router(auth_router)
+app.include_router(dashboard_router)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

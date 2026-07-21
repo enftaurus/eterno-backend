@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends, Request, Response, status
+from loguru import logger
 
 from models.user import (
     SignupRequest,
@@ -80,14 +81,26 @@ async def verify_otp(data: OTPVerifyRequest):
 # ─────────────────────────────────────────
 
 @router.post("/login", status_code=status.HTTP_200_OK)
-async def login(data: LoginRequest, response: Response):
+async def login(data: LoginRequest, request: Request, response: Response):
     """
     Authenticates a verified user by roll number.
     Sets the JWT as an HttpOnly cookie — the browser sends it automatically
     on all subsequent requests. No token handling needed on the frontend.
+    Records the login session (IP, browser, device, OS) and computes login streak.
     """
+    # Extract client IP and user-agent for session tracking
+    ip_address = request.headers.get("X-Forwarded-For") or (
+        request.client.host if request.client else None
+    )
+    user_agent_string = request.headers.get("User-Agent")
+
     try:
-        result = await auth_service.login(data.roll_number, data.password)
+        result = await auth_service.login(
+            data.roll_number,
+            data.password,
+            ip_address=ip_address,
+            user_agent_string=user_agent_string,
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
@@ -100,7 +113,11 @@ async def login(data: LoginRequest, response: Response):
         max_age=COOKIE_MAX_AGE,
         path="/",
     )
-    return {"message": "Login successful."}
+    return {
+        "message": "Login successful.",
+        "full_name": result.get("full_name"),
+        "login_stats": result.get("login_stats", {}),
+    }
 
 
 # ─────────────────────────────────────────
@@ -187,3 +204,53 @@ async def reset_password(data: ResetPasswordRequest):
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+# ─────────────────────────────────────────
+# POST /auth/sync/{platform} — manual resync
+# ─────────────────────────────────────────
+
+@router.post("/sync/{platform}", status_code=status.HTTP_200_OK)
+async def sync_platform(
+    platform: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """
+    Triggers an immediate sync for the given platform (github | leetcode | codeforces).
+    The user must have a username saved for the specified platform.
+    """
+    from core.db_client import get_db
+    from services.platform_sync import github_sync, leetcode_sync, codeforces_sync
+    from services.developer_score import compute_developer_score
+
+    if platform not in ("github", "leetcode", "codeforces"):
+        raise HTTPException(status_code=400, detail="Invalid platform. Must be github, leetcode, or codeforces.")
+
+    db = get_db()
+    acct_resp = (
+        db.table("platform_accounts")
+        .select("username")
+        .eq("user_id", user_id)
+        .eq("platform", platform)
+        .execute()
+    )
+    if not acct_resp.data:
+        raise HTTPException(status_code=404, detail=f"No {platform} account linked. Please add a username first.")
+
+    username = acct_resp.data[0]["username"]
+    sync_fn = {
+        "github": github_sync.sync_github_user,
+        "leetcode": leetcode_sync.sync_leetcode_user,
+        "codeforces": codeforces_sync.sync_codeforces_user,
+    }[platform]
+
+    try:
+        result = await sync_fn(user_id, username)
+        try:
+            compute_developer_score(user_id)
+        except Exception as score_err:
+            logger.warning(f"Developer score update failed after {platform} sync: {score_err}")
+        return {"message": f"{platform} synced successfully.", "result": result}
+    except Exception as e:
+        logger.error(f"[{platform}] sync_platform route error for user {user_id}: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail=f"{platform} sync failed: {type(e).__name__}: {str(e)}")

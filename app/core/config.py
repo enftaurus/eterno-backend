@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     SMTP_USER: str
     SMTP_PASSWORD: str
     SMTP_FROM_EMAIL: str
+    # Codeforces API credentials
+    CF_API_KEY: str = ""
+    CF_API_SECRET: str = ""
+    # GitHub token (optional — increases rate limit from 60 to 5000 req/hr)
+    GITHUB_TOKEN: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(Path(__file__).resolve().parent.parent.parent / ".env"),

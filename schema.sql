@@ -9,7 +9,7 @@ CREATE TABLE public.users (
   college character varying NOT NULL,
   branch character varying,
   graduation_year integer,
-  roll_number character varying,
+  roll_number character varying UNIQUE,
   profile_picture text,
   created_at timestamp without time zone DEFAULT now(),
   updated_at timestamp without time zone DEFAULT now(),
@@ -180,7 +180,8 @@ CREATE TABLE public.email_otps (
   verified boolean NOT NULL DEFAULT false,
   expires_at timestamp with time zone NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
-  pending_user_id uuid NOT NULL,
+  pending_user_id uuid,
+  roll_number character varying NOT NULL,
   CONSTRAINT email_otps_pkey PRIMARY KEY (id),
   CONSTRAINT fk_email_otps_pending_user FOREIGN KEY (pending_user_id) REFERENCES public.pending_users(id)
 );
