@@ -21,6 +21,7 @@ loguru
 apscheduler
 
 user-agents
+requests
 
 pytest
 pytest-asyncio
