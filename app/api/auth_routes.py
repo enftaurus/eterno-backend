@@ -126,14 +126,26 @@ async def login(data: LoginRequest, request: Request, response: Response):
 # ─────────────────────────────────────────
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
     """
     Clears the access_token cookie, effectively logging the user out.
     """
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        try:
+            payload = decode_jwt(token)
+            if payload and "sub" in payload:
+                user_id = payload["sub"]
+                from services.login_service import record_logout
+                record_logout(user_id)
+        except Exception as e:
+            logger.warning(f"Failed to record session logout: {e}")
+
     from core.config import settings
     response.delete_cookie(
         key=COOKIE_NAME,
         path="/",
+        httponly=True,
         samesite=settings.COOKIE_SAMESITE,
         secure=settings.COOKIE_SECURE,
     )

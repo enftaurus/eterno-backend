@@ -116,3 +116,28 @@ def record_login(
         "current_streak": current_streak,
         "longest_streak": longest_streak,
     }
+
+
+def record_logout(user_id: str) -> None:
+    """
+    Finds the user's active session (most recent session where logout_at is null)
+    and sets logout_at to the current time.
+    """
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    # Find the most recent active session
+    resp = (
+        db.table("user_sessions")
+        .select("id")
+        .eq("user_id", user_id)
+        .is_("logout_at", "null")
+        .order("login_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    if resp.data:
+        session_id = resp.data[0]["id"]
+        db.table("user_sessions").update({
+            "logout_at": now.isoformat()
+        }).eq("id", session_id).execute()
+        logger.info(f"[Logout] Recorded logout for user {user_id} session {session_id}")

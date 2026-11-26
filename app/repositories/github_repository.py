@@ -72,17 +72,75 @@ def get_github_profile(user_id: str) -> Optional[dict]:
     return resp.data[0] if resp.data else None
 
 
-def get_github_repositories(user_id: str) -> list:
+async def get_github_repositories(user_id: str) -> list:
+    import asyncio, httpx, re
+    from core.config import settings
+
     db = get_db()
     resp = (
         db.table("github_repositories")
         .select("*")
         .eq("user_id", user_id)
-        .order("stars", desc=True)
-        .limit(10)
         .execute()
     )
-    return resp.data or []
+    repos = resp.data or []
+    if not repos:
+        return []
+
+    acct = (
+        db.table("platform_accounts")
+        .select("username")
+        .eq("user_id", user_id)
+        .eq("platform", "github")
+        .execute()
+    )
+    username = acct.data[0]["username"] if acct.data else None
+
+    if not username:
+        for r in repos:
+            r["commit_count"] = 0
+        return repos[:7]
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if settings.GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {settings.GITHUB_TOKEN}"
+
+    async def _fetch_repo_commits(client, repo):
+        name = repo.get("repository_name")
+        try:
+            r = await client.get(
+                f"https://api.github.com/repos/{username}/{name}/commits",
+                params={"author": username, "per_page": 1},
+            )
+            if r.status_code == 200:
+                link = r.headers.get("Link", "")
+                if 'rel="last"' in link:
+                    m = re.search(r'[?&]page=(\d+)[^>]*>;\s*rel="last"', link)
+                    if m:
+                        repo["commit_count"] = int(m.group(1))
+                        return
+                data = r.json()
+                repo["commit_count"] = len(data) if isinstance(data, list) else 0
+            else:
+                repo["commit_count"] = 0
+        except Exception:
+            repo["commit_count"] = 0
+
+    try:
+        async with httpx.AsyncClient(headers=headers, timeout=10.0) as client:
+            await asyncio.gather(*[_fetch_repo_commits(client, repo) for repo in repos])
+    except Exception as e:
+        logger.warning(f"[GitHub Repos] Could not fetch commit counts: {e}")
+        for r in repos:
+            if "commit_count" not in r:
+                r["commit_count"] = 0
+
+    # Rank by commit count descending, then stars descending
+    repos.sort(key=lambda r: (r.get("commit_count", 0), r.get("stars", 0)), reverse=True)
+    return repos[:7]
 
 
 def get_github_languages(user_id: str) -> list:

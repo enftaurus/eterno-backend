@@ -50,8 +50,14 @@ async def get_dashboard(user_id: str = Depends(get_current_user_id)):
         except Exception:
             return None
 
+    async def safe_async(fn, *args):
+        try:
+            return await fn(*args)
+        except Exception:
+            return None
+
     github_profile = safe(get_github_profile, user_id)
-    github_repos = safe(get_github_repositories, user_id) or []
+    github_repos = (await safe_async(get_github_repositories, user_id)) or []
     github_langs = safe(get_github_languages, user_id) or []
     lc_profile = safe(get_leetcode_profile, user_id)
     lc_topics = safe(get_leetcode_topics, user_id) or []
